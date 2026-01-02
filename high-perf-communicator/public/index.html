@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEGENDARY NODE COMMUNICATOR // LIVE</title>
+    <style>
+        :root {
+            --neon-green: #0aff0a;
+            --neon-blue: #00f3ff;
+            --neon-pink: #ff00de;
+            --bg-color: #050505;
+            --panel-bg: rgba(20, 20, 20, 0.95);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--neon-green);
+            font-family: 'Courier New', monospace;
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            display: grid;
+            grid-template-rows: 60px 1fr 200px;
+        }
+
+        /* HEADER */
+        header {
+            border-bottom: 2px solid var(--neon-blue);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+            background: #000;
+            box-shadow: 0 0 15px var(--neon-blue);
+            z-index: 10;
+        }
+
+        h1 { font-size: 1.5rem; letter-spacing: 4px; text-shadow: 0 0 10px var(--neon-green); margin: 0; }
+        .status-badge { 
+            background: var(--neon-pink); color: #000; padding: 5px 15px; 
+            font-weight: bold; border-radius: 2px; box-shadow: 0 0 10px var(--neon-pink);
+        }
+
+        /* MAIN CANVAS AREA */
+        #visualizer-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, #111 0%, #000 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* DATA OVERLAY */
+        .overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.8);
+            border: 1px solid var(--neon-blue);
+            padding: 15px;
+            width: 300px;
+        }
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 5px; border-bottom: 1px solid #333; }
+        .data-val { color: var(--neon-blue); font-weight: bold; }
+
+        /* SCROLLING TERMINAL LOG */
+        #terminal-panel {
+            background: #000;
+            border-top: 2px solid var(--neon-pink);
+            padding: 10px;
+            overflow-y: hidden;
+            display: flex;
+            flex-direction: column-reverse; /* New items at bottom, stay stuck to bottom */
+            font-size: 0.85rem;
+            box-shadow: inset 0 0 20px rgba(255, 0, 222, 0.1);
+        }
+
+        .log-line {
+            margin: 2px 0;
+            opacity: 0.8;
+            animation: fadeIn 0.2s ease-in;
+        }
+        .log-line.in { color: var(--neon-blue); }
+        .log-line.out { color: var(--neon-green); }
+        .log-line.sys { color: var(--neon-pink); }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 0.8; transform: translateX(0); } }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>NODE // OPTIMIZER // V24</h1>
+        <div id="connection-status" class="status-badge">CONNECTING...</div>
+    </header>
+
+    <div id="visualizer-container">
+        <canvas id="signalCanvas"></canvas>
+        <div class="overlay">
+            <div class="data-row"><span>CORE FREQUENCY:</span> <span class="data-val" id="freq">0 GHz</span></div>
+            <div class="data-row"><span>PACKET THROUGHPUT:</span> <span class="data-val" id="throughput">0 MB/s</span></div>
+            <div class="data-row"><span>ACTIVE WORKERS:</span> <span class="data-val" id="workers">0</span></div>
+            <div class="data-row"><span>LATENCY:</span> <span class="data-val" id="latency">0.00ms</span></div>
+        </div>
+    </div>
+
+    <div id="terminal-panel" id="logs">
+        </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const statusBadge = document.getElementById('connection-status');
+        const terminal = document.getElementById('terminal-panel');
+        
+        // Canvas Setup for "Vibing Light" Graph
+        const canvas = document.getElementById('signalCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let pulses = []; // Store pulse waves
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Animation Loop
+        function animate() {
+            // Create "Trailing" effect for neon glow
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.1)'; 
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Pulses
+            pulses.forEach((p, i) => {
+                p.radius += p.speed;
+                p.alpha -= 0.01;
+                
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${p.alpha})`;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                if(p.alpha <= 0) pulses.splice(i, 1);
+            });
+
+            requestAnimationFrame(animate);
+        }
+        animate();
+
+        // Socket Logic
+        socket.on('connect', () => {
+            statusBadge.innerText = "LINK ESTABLISHED";
+            statusBadge.style.background = "var(--neon-green)";
+            addLog('sys', 'HANDSHAKE INITIATED... PRIVATE NETWORK CONFIRMED.');
+        });
+
+        socket.on('disconnect', () => {
+            statusBadge.innerText = "SIGNAL LOST";
+            statusBadge.style.background = "red";
+            addLog('sys', 'CRITICAL: CONNECTION SEVERED. ATTEMPTING RECONNECT...');
+        });
+
+        socket.on('network-pulse', (data) => {
+            // Update Dashboard Data
+            document.getElementById('throughput').innerText = data.throughput;
+            document.getElementById('latency').innerText = data.latency;
+            
+            // Add Visual Pulse (Neon Explosion)
+            const colorType = data.packet === 'INBOUND_ACK' ? {r:0, g:243, b:255} : {r:10, g:255, b:10}; // Blue or Green
+            pulses.push({
+                x: width / 2,
+                y: height / 2,
+                radius: 10,
+                speed: 2 + Math.random() * 3,
+                alpha: 1,
+                r: colorType.r, g: colorType.g, b: colorType.b
+            });
+
+            // Fast Log
+            if(Math.random() > 0.7) { // Don't spam DOM too hard, keep it readable
+                addLog(data.packet === 'INBOUND_ACK' ? 'in' : 'out', 
+                    `[PID:${data.workerId}] PKT_SIZE:${(Math.random()*64).toFixed(0)}kb | SIGNAL:${data.signal}%`);
+            }
+        });
+
+        socket.on('system-status', (data) => {
+            document.getElementById('workers').innerText = data.cores;
+        });
+
+        function addLog(type, msg) {
+            const div = document.createElement('div');
+            div.className = `log-line ${type}`;
+            div.innerText = `> ${msg}`;
+            terminal.prepend(div); // Add to top of stack
+            
+            // Keep DOM clean (Memory Management)
+            if(terminal.children.length > 50) {
+                terminal.removeChild(terminal.lastChild);
+            }
+        }
+    </script>
+</body>
+</html>
